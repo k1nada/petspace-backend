@@ -18,7 +18,7 @@ async function seed() {
 
     await Country.deleteMany();
     await Country.insertMany(countries);
-    console.log("Done!");
+    console.log(`Seeded ${countries.length} countries`);
     process.exit();
   } catch (err) {
     console.error(err);

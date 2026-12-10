@@ -1,17 +1,20 @@
 {
   "name": "backend-express",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "API and real-time server for Petspace",
   "scripts": {
-    "start": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "dev": "nodemon --watch src --watch .env src/server.js",
     "lint": "eslint .",
+    "test": "node --test",
+    "seed": "node src/scripts/seedBreeds.js && node src/scripts/seedCountries.js",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "bcryptjs": "3.0.3",
     "cloudinary": "2.9.0",
@@ -22,8 +25,8 @@
     "express-validator": "7.3.1",
     "helmet": "8.3.0",
     "jsonwebtoken": "9.0.3",
-    "mongoose": "9.1.5",
-    "multer": "2.1.1",
+    "mongoose": "9.12.1",
+    "multer": "2.5.0",
     "socket.io": "4.8.3"
   },
   "devDependencies": {

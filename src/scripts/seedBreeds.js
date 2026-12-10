@@ -15,6 +15,7 @@ async function seed() {
         name: name.charAt(0).toUpperCase() + name.slice(1),
       })),
     );
+    console.log(`Seeded ${breeds.length} breeds`);
     process.exit();
   } catch (err) {
     console.error(err);
