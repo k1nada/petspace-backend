@@ -1,4 +1,5 @@
 require("dotenv").config();
+const { port, mongoUrl, clientUrl } = require("./config/config");
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -28,13 +29,13 @@ const app = express();
 app.set("trust proxy", 1);
 const http = require("http").createServer(app);
 const io = require("socket.io")(http, {
-  cors: { origin: process.env.CLIENT_URL },
+  cors: { origin: clientUrl },
 });
 
 setSocketIO(io);
 
 app.use(helmet());
-app.use(cors({ origin: process.env.CLIENT_URL }));
+app.use(cors({ origin: clientUrl }));
 app.use(express.json());
 app.use(apiLimiter);
 app.use(authRouter);
@@ -63,42 +64,13 @@ app.use((err, req, res, _next) => {
 });
 
 const start = async () => {
-  if (!process.env.MONGO_URL) {
-    console.error("MONGO_URL is not set in .env");
-    process.exit(1);
-  }
-  if (!process.env.PORT) {
-    console.error("PORT is not set in .env");
-    process.exit(1);
-  }
-  if (!process.env.JWT_SECRET) {
-    console.error("JWT_SECRET is not set in .env");
-    process.exit(1);
-  }
-  if (!process.env.CLIENT_URL) {
-    console.error("CLIENT_URL is not set in .env");
-    process.exit(1);
-  }
-  if (
-    !process.env.CLOUDINARY_CLOUD_NAME ||
-    !process.env.CLOUDINARY_API_KEY ||
-    !process.env.CLOUDINARY_SECRET_KEY
-  ) {
-    console.error(
-      "CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_SECRET_KEY must be set in .env",
-    );
-    process.exit(1);
-  }
-
   try {
-    await mongoose.connect(process.env.MONGO_URL);
+    await mongoose.connect(mongoUrl);
     await User.updateMany(
       { isOnline: true },
       { isOnline: false, lastSeen: new Date() },
     );
-    http.listen(process.env.PORT, () =>
-      console.log(`Server started on port ${process.env.PORT}`),
-    );
+    http.listen(port, () => console.log(`Server started on port ${port}`));
   } catch (err) {
     console.error("Failed to connect to MongoDB, server not started:", err);
     process.exit(1);

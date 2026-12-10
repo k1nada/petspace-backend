@@ -1,9 +1,14 @@
 const cloudinary = require("cloudinary").v2;
+const {
+  cloudinaryCloudName,
+  cloudinaryApiKey,
+  cloudinarySecretKey,
+} = require("../config/config");
 
 cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_SECRET_KEY,
+  cloud_name: cloudinaryCloudName,
+  api_key: cloudinaryApiKey,
+  api_secret: cloudinarySecretKey,
 });
 
 const uploadToCloudinary = (buffer, folder) =>
@@ -17,8 +22,6 @@ const uploadToCloudinary = (buffer, folder) =>
 
 const isOwnCloudinaryUrl = (url) =>
   typeof url === "string" &&
-  url.startsWith(
-    `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/`,
-  );
+  url.startsWith(`https://res.cloudinary.com/${cloudinaryCloudName}/`);
 
 module.exports = { cloudinary, uploadToCloudinary, isOwnCloudinaryUrl };
