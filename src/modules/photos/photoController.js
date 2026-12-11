@@ -1,14 +1,17 @@
 const mongoose = require("mongoose");
-const { cloudinary, uploadToCloudinary } = require("../../utils/cloudinary");
+const {
+  cloudinary,
+  uploadToCloudinary,
+  buildAvatarUrl,
+  buildImageUrl,
+} = require("../../utils/cloudinary");
 const User = require("../../models/User");
 const Photo = require("../../models/Photo");
 const Repost = require("../../models/Repost");
+const Comment = require("../../models/Comment");
 const { errorResponse } = require("../../utils/errors");
 
 const MAX_PHOTOS_PER_USER = 300;
-
-const buildAvatarUrl = (publicId) =>
-  `https://res.cloudinary.com/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload/w_256,h_256,c_fill,g_face/${publicId}`;
 
 const findPreviousAvatarUrl = async (avatarPhotoIds, session) => {
   const previousAvatarPhotoId = avatarPhotoIds.at(-1);
@@ -30,24 +33,21 @@ const uploadAvatar = async (req, res) => {
     return res.status(400).json(errorResponse("PHOTO_LIMIT_REACHED"));
 
   const result = await uploadToCloudinary(req.file.buffer, "my-app/avatars");
-  const optimizedUrl = result.secure_url.replace(
-    "/upload/",
-    "/upload/w_256,h_256,c_fill,g_face/",
-  );
+  const avatarUrl = buildAvatarUrl(result.public_id);
   const photo = await Photo.create({
     publicId: result.public_id,
     user: req.user.id,
   });
 
   await User.findByIdAndUpdate(req.user.id, {
-    avatar: optimizedUrl,
+    avatar: avatarUrl,
     $push: { avatarPhotos: photo._id, photos: photo._id },
   });
 
   res.status(201).json({
     id: photo.id,
     publicId: result.public_id,
-    url: optimizedUrl,
+    url: avatarUrl,
   });
 };
 
@@ -69,9 +69,26 @@ const uploadPhoto = async (req, res) => {
   res.status(201).json({
     id: photo.id,
     publicId: result.public_id,
-    url: result.secure_url,
+    url: buildImageUrl(result.public_id),
     createdAt: photo.createdAt,
   });
+};
+
+const deletePhotoFromDb = async (userId, photoId, session) => {
+  const photo = await Photo.findOneAndDelete({
+    _id: photoId,
+    user: userId,
+  }).session(session);
+  if (!photo) return null;
+
+  await Repost.deleteMany({ photo: photo._id }).session(session);
+  await Comment.deleteMany({ photo: photo._id }).session(session);
+  await User.findByIdAndUpdate(
+    userId,
+    { $pull: { photos: photo._id, avatarPhotos: photo._id } },
+    { session },
+  );
+  return photo;
 };
 
 const deletePhoto = async (req, res) => {
@@ -82,38 +99,24 @@ const deletePhoto = async (req, res) => {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      photo = await Photo.findOneAndDelete({
-        _id: req.params.id,
-        user: req.user.id,
-      }).session(session);
-      if (!photo) return;
-      await Repost.deleteMany({ photo: photo._id }).session(session);
-
       const user = await User.findById(req.user.id).session(session);
-      const lastAvatarPhotoId = user.avatarPhotos.at(-1);
-      isCurrentAvatar = lastAvatarPhotoId?.toString() === photo._id.toString();
+      isCurrentAvatar = user.avatarPhotos.at(-1)?.toString() === req.params.id;
 
-      const remainingPhotoIds = user.photos.filter(
-        (id) => id.toString() !== photo._id.toString(),
-      );
+      photo = await deletePhotoFromDb(req.user.id, req.params.id, session);
+      if (!photo || !isCurrentAvatar) return;
+
       const remainingAvatarPhotoIds = user.avatarPhotos.filter(
         (id) => id.toString() !== photo._id.toString(),
       );
-
-      const update = {
-        photos: remainingPhotoIds,
-        avatarPhotos: remainingAvatarPhotoIds,
-      };
-
-      if (isCurrentAvatar) {
-        newAvatarUrl = await findPreviousAvatarUrl(
-          remainingAvatarPhotoIds,
-          session,
-        );
-        update.avatar = newAvatarUrl;
-      }
-
-      await User.findByIdAndUpdate(req.user.id, update, { session });
+      newAvatarUrl = await findPreviousAvatarUrl(
+        remainingAvatarPhotoIds,
+        session,
+      );
+      await User.findByIdAndUpdate(
+        req.user.id,
+        { avatar: newAvatarUrl },
+        { session },
+      );
     });
   } finally {
     await session.endSession();
@@ -127,22 +130,27 @@ const deletePhoto = async (req, res) => {
 };
 
 const deleteAvatar = async (req, res) => {
-  const user = await User.findById(req.user.id);
-  const lastPhoto = user.avatarPhotos?.length
-    ? await Photo.findByIdAndDelete(user.avatarPhotos.at(-1))
-    : null;
+  let photo;
 
-  if (lastPhoto) {
-    await Promise.all([
-      cloudinary.uploader.destroy(lastPhoto.publicId),
-      User.findByIdAndUpdate(req.user.id, {
-        avatar: null,
-        $pull: { avatarPhotos: lastPhoto._id, photos: lastPhoto._id },
-      }),
-    ]);
-  } else {
-    await User.findByIdAndUpdate(req.user.id, { avatar: null });
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const user = await User.findById(req.user.id).session(session);
+      const lastAvatarPhotoId = user.avatarPhotos.at(-1);
+      if (lastAvatarPhotoId) {
+        photo = await deletePhotoFromDb(
+          req.user.id,
+          lastAvatarPhotoId,
+          session,
+        );
+      }
+      await User.findByIdAndUpdate(req.user.id, { avatar: null }, { session });
+    });
+  } finally {
+    await session.endSession();
   }
+
+  if (photo) await cloudinary.uploader.destroy(photo.publicId);
 
   res.json({ message: "Avatar deleted" });
 };
