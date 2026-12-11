@@ -29,7 +29,6 @@ const Message = new Schema(
   },
 );
 
-Message.index({ roomId: 1, createdAt: -1 });
 Message.index({ roomId: 1, _id: -1 });
 Message.index({ participants: 1 });
 

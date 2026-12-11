@@ -4,44 +4,30 @@ const Photo = require("../../models/Photo");
 const { errorResponse } = require("../../utils/errors");
 const { notify } = require("../../utils/notify");
 
-const toggleLike = async (Model, id, userId) => {
+const likeHandler = (Model) => async (req, res) => {
+  const userId = req.user.id;
+
   const likedDoc = await Model.findOneAndUpdate(
-    { _id: id, likes: { $ne: userId } },
+    { _id: req.params.id, likes: { $ne: userId } },
     { $addToSet: { likes: userId } },
-    { new: true },
+    { returnDocument: "after" },
   );
-  if (likedDoc)
-    return {
-      liked: true,
-      count: likedDoc.likes.length,
-      ownerId: likedDoc.user,
-    };
+  if (likedDoc) {
+    await notify({ recipient: likedDoc.user, user: userId, type: "like" });
+    return res.json({ liked: true, count: likedDoc.likes.length });
+  }
 
   const unlikedDoc = await Model.findOneAndUpdate(
-    { _id: id, likes: userId },
+    { _id: req.params.id, likes: userId },
     { $pull: { likes: userId } },
-    { new: true },
+    { returnDocument: "after" },
   );
-  if (unlikedDoc)
-    return {
-      liked: false,
-      count: unlikedDoc.likes.length,
-      ownerId: unlikedDoc.user,
-    };
-
-  return null;
-};
-
-const likeHandler = (Model, type) => async (req, res) => {
-  const result = await toggleLike(Model, req.params.id, req.user.id);
-  if (!result) return res.status(404).json(errorResponse("NOT_FOUND"));
-  const { liked, count, ownerId } = result;
-  if (liked) await notify({ recipient: ownerId, user: req.user.id, type });
-  res.json({ liked, count });
+  if (!unlikedDoc) return res.status(404).json(errorResponse("NOT_FOUND"));
+  res.json({ liked: false, count: unlikedDoc.likes.length });
 };
 
 module.exports = {
-  likePost: likeHandler(Post, "like"),
-  likeComment: likeHandler(Comment, "like"),
-  likePhoto: likeHandler(Photo, "like"),
+  likePost: likeHandler(Post),
+  likeComment: likeHandler(Comment),
+  likePhoto: likeHandler(Photo),
 };

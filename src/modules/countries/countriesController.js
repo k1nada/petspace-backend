@@ -6,12 +6,9 @@ const getCountries = async (req, res) => {
 };
 
 const getCities = async (req, res) => {
-  const { country } = req.query;
-  if (!country?.trim()) return res.json([]);
-
-  const found = await Country.findOne({ country });
-  const cities = found ? [...found.cities].sort() : [];
-  res.json(cities);
+  const found = await Country.findOne({ country: String(req.query.country) });
+  const cities = found ? found.cities : [];
+  res.json(cities.sort((a, b) => a.localeCompare(b)));
 };
 
 module.exports = { getCountries, getCities };
