@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const { secret } = require("../config/config");
 const Message = require("../models/Message");
 const Post = require("../models/Post");
@@ -20,7 +21,6 @@ const { SOCKET_EVENTS } = require("../utils/socketEvents");
 const { MESSAGE_POPULATE, serializeMessage } = require("../utils/messages");
 const { findPhotoReposts } = require("../utils/reposts");
 
-const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/;
 const MAX_TEMP_ID_LENGTH = 64;
 const MAX_MESSAGES_PER_SECOND = 5;
 const ONE_SECOND_MS = 1000;
@@ -81,10 +81,10 @@ const setupSockets = (io) => {
         if (messageText.length > MAX_MESSAGE_LENGTH) {
           return reply({ error: errorResponse("INVALID_REQUEST") });
         }
-        if (hasPost && !OBJECT_ID_PATTERN.test(postId)) {
+        if (hasPost && !mongoose.isObjectIdOrHexString(postId)) {
           return reply({ error: errorResponse("INVALID_REQUEST") });
         }
-        if (hasPhoto && !OBJECT_ID_PATTERN.test(photoId)) {
+        if (hasPhoto && !mongoose.isObjectIdOrHexString(photoId)) {
           return reply({ error: errorResponse("INVALID_REQUEST") });
         }
         if (!isRoomParticipant(roomId, socket.userId)) {

@@ -25,10 +25,6 @@ const FriendRequest = new Schema(
   },
 );
 
-FriendRequest.virtual("id").get(function () {
-  return this._id;
-});
-
 FriendRequest.index(
   { from: 1, to: 1 },
   { unique: true, partialFilterExpression: { status: "pending" } },
