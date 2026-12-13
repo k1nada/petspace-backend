@@ -1,17 +1,18 @@
 const Router = require("express");
+const mongoose = require("mongoose");
 const router = new Router();
 const {
   signup,
   signin,
   getUser,
   updateUser,
-  registrationsSteps,
+  updateRegistrationSteps,
   getMe,
   getUsersPresence,
   searchUsers,
   signout,
 } = require("./authController");
-const { check, query } = require("express-validator");
+const { body, check, query } = require("express-validator");
 const {
   authMiddleware,
   optionalAuthMiddleware,
@@ -22,7 +23,24 @@ const {
 } = require("../../middleware/rateLimiter");
 
 const MAX_PRESENCE_IDS = 200;
-const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/;
+const MAX_BIO_LENGTH = 150;
+const MAX_INTEREST_LENGTH = 300;
+const MAX_LOCATION_LENGTH = 100;
+
+const isValidDate = (value) => !Number.isNaN(new Date(value).getTime());
+
+const profileFieldsValidation = [
+  body("bio")
+    .optional({ values: "null" })
+    .isString()
+    .isLength({ max: MAX_BIO_LENGTH }),
+  body("sex").optional({ values: "falsy" }).isIn(["male", "female"]),
+  body("birthDate").optional({ values: "null" }).custom(isValidDate),
+  body(["country", "city", "breed"])
+    .optional({ values: "null" })
+    .isString()
+    .isLength({ max: MAX_LOCATION_LENGTH }),
+];
 
 router.post(
   "/signup",
@@ -53,8 +71,36 @@ router.post(
 );
 router.get("/user/:username", optionalAuthMiddleware, getUser);
 router.get("/me", authMiddleware, getMe);
-router.put("/user/:username", authMiddleware, updateUser);
-router.patch("/registration-steps", authMiddleware, registrationsSteps);
+router.put(
+  "/user/:username",
+  authMiddleware,
+  [
+    ...profileFieldsValidation,
+    body("name").optional().isString().trim().notEmpty(),
+    body("interests").optional({ values: "null" }).isObject(),
+    body([
+      "interests.favoriteToys",
+      "interests.favoriteTreats",
+      "interests.favoriteActivities",
+      "interests.crimes",
+      "interests.guiltyHabits",
+      "interests.humans",
+    ])
+      .optional({ values: "null" })
+      .isString()
+      .isLength({ max: MAX_INTEREST_LENGTH }),
+  ],
+  updateUser,
+);
+router.patch(
+  "/registration-steps",
+  authMiddleware,
+  [
+    ...profileFieldsValidation,
+    body("registrationCompleted").optional().isBoolean({ strict: true }),
+  ],
+  updateRegistrationSteps,
+);
 router.get("/users/search", authMiddleware, searchLimiter, searchUsers);
 router.post("/signout", authMiddleware, signout);
 router.get(
@@ -67,7 +113,7 @@ router.get(
         const ids = value.split(",");
         return (
           ids.length <= MAX_PRESENCE_IDS &&
-          ids.every((id) => OBJECT_ID_PATTERN.test(id))
+          ids.every((id) => mongoose.isObjectIdOrHexString(id))
         );
       }),
   ],

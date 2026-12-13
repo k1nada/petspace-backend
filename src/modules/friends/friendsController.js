@@ -1,9 +1,10 @@
 const mongoose = require("mongoose");
+const { validationResult } = require("express-validator");
 const User = require("../../models/User");
 const FriendRequest = require("../../models/FriendRequest");
 const { errorResponse } = require("../../utils/errors");
 const {
-  resolveActingUserPair,
+  findSelfAndOtherUser,
   requireSelfByUsername,
   requireUserByUsername,
 } = require("../../utils/findUsers");
@@ -17,7 +18,7 @@ const { grantFirstFriendAchievements } = require("../../utils/achievements");
 const { isUserOnline } = require("../../utils/presence");
 
 const SUGGESTED_FRIENDS_CANDIDATE_POOL = 30;
-const SUGGESTED_FRIENDS_RESULT_COUNT = 5;
+const SUGGESTED_FRIENDS_RESULT_COUNT = 6;
 
 const getFriends = async (req, res) => {
   const user = await requireUserByUsername(req, res, {
@@ -71,6 +72,44 @@ const getSuggestedFriends = async (req, res) => {
   res.json(bestMatches);
 };
 
+const acceptFriendRequest = async (res, friendRequest) => {
+  const user = await User.findById(friendRequest.to);
+  const friend = await User.findById(friendRequest.from);
+
+  if (!user || !friend)
+    return res.status(404).json(errorResponse("USER_NOT_FOUND"));
+
+  if (containsId(user.friends, friend._id))
+    return res.status(409).json(errorResponse("ALREADY_FRIENDS"));
+
+  friendRequest.status = "accepted";
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await linkAsFriends(user._id, friend._id, session);
+      await friendRequest.save({ session });
+      await FriendRequest.updateMany(
+        {
+          _id: { $ne: friendRequest._id },
+          status: "pending",
+          $or: [
+            { from: user._id, to: friend._id },
+            { from: friend._id, to: user._id },
+          ],
+        },
+        { status: "accepted" },
+      ).session(session);
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  await grantFirstFriendAchievements(user._id, friend._id);
+
+  res.json({ message: "Friend request accepted" });
+};
+
 const addFriend = async (req, res) => {
   if (
     req.params.username.toLowerCase() ===
@@ -78,7 +117,7 @@ const addFriend = async (req, res) => {
   )
     return res.status(400).json(errorResponse("INVALID_REQUEST"));
 
-  const pair = await resolveActingUserPair(req, res, "friendUsername");
+  const pair = await findSelfAndOtherUser(req, res, "friendUsername");
   if (!pair) return;
   const { user, other: friend } = pair;
 
@@ -91,23 +130,8 @@ const addFriend = async (req, res) => {
     status: "pending",
   });
 
-  if (reverseRequest) {
-    reverseRequest.status = "accepted";
-
-    const acceptSession = await mongoose.startSession();
-    try {
-      await acceptSession.withTransaction(async () => {
-        await linkAsFriends(user._id, friend._id, acceptSession);
-        await reverseRequest.save({ session: acceptSession });
-      });
-    } finally {
-      await acceptSession.endSession();
-    }
-
-    await grantFirstFriendAchievements(user._id, friend._id);
-
-    return res.json({ message: "Friend request accepted", friends: true });
-  }
+  // The other user already sent a request, so accept it
+  if (reverseRequest) return acceptFriendRequest(res, reverseRequest);
 
   const existingRequest = await FriendRequest.findOne({
     from: user._id,
@@ -158,7 +182,7 @@ const addFriend = async (req, res) => {
 };
 
 const deleteFriend = async (req, res) => {
-  const pair = await resolveActingUserPair(req, res, "friendUsername");
+  const pair = await findSelfAndOtherUser(req, res, "friendUsername");
   if (!pair) return;
   const { user, other: friend } = pair;
 
@@ -179,44 +203,6 @@ const deleteFriend = async (req, res) => {
   }
 
   res.json({ message: "Friend removed" });
-};
-
-const acceptFriendRequest = async (res, friendRequest) => {
-  const user = await User.findById(friendRequest.to);
-  const friend = await User.findById(friendRequest.from);
-
-  if (!user || !friend)
-    return res.status(404).json(errorResponse("USER_NOT_FOUND"));
-
-  if (containsId(user.friends, friend._id))
-    return res.status(409).json(errorResponse("ALREADY_FRIENDS"));
-
-  friendRequest.status = "accepted";
-
-  const session = await mongoose.startSession();
-  try {
-    await session.withTransaction(async () => {
-      await linkAsFriends(user._id, friend._id, session);
-      await friendRequest.save({ session });
-      await FriendRequest.updateMany(
-        {
-          _id: { $ne: friendRequest._id },
-          status: "pending",
-          $or: [
-            { from: user._id, to: friend._id },
-            { from: friend._id, to: user._id },
-          ],
-        },
-        { status: "accepted" },
-      ).session(session);
-    });
-  } finally {
-    await session.endSession();
-  }
-
-  await grantFirstFriendAchievements(user._id, friend._id);
-
-  res.json({ message: "Friend request accepted" });
 };
 
 const rejectFriendRequest = async (res, friendRequest) => {
@@ -250,9 +236,10 @@ const rejectFriendRequest = async (res, friendRequest) => {
 };
 
 const respondToFriendRequest = async (req, res) => {
-  const { status } = req.body;
-  if (!["accepted", "rejected"].includes(status))
+  if (!validationResult(req).isEmpty())
     return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
+  const { status } = req.body;
 
   const friendRequest = await FriendRequest.findById(req.params.requestId);
 

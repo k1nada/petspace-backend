@@ -1,7 +1,7 @@
 const User = require("../models/User");
 const { errorResponse } = require("./errors");
 
-const resolveActingUserPair = async (req, res, otherUsernameParam) => {
+const findSelfAndOtherUser = async (req, res, otherUsernameParam) => {
   const username = req.params.username.toLowerCase();
   const otherUsername = req.params[otherUsernameParam].toLowerCase();
 
@@ -47,7 +47,7 @@ const requireSelfByUsername = async (req, res, populate) => {
 };
 
 module.exports = {
-  resolveActingUserPair,
+  findSelfAndOtherUser,
   requireUserByUsername,
   requireSelfByUsername,
 };

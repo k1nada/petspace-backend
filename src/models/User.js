@@ -11,7 +11,7 @@ const User = new Schema(
       minlength: 3,
     },
     name: { type: String, required: true, trim: true },
-    password: { type: String, required: true, minlength: 8 },
+    password: { type: String, required: true },
     email: {
       type: String,
       required: true,

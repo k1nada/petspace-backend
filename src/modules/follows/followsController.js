@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const User = require("../../models/User");
 const { errorResponse } = require("../../utils/errors");
-const { resolveActingUserPair } = require("../../utils/findUsers");
+const { findSelfAndOtherUser } = require("../../utils/findUsers");
 
 const PUBLIC_FIELDS = "username name avatar followers";
 
@@ -38,7 +38,7 @@ const followUser = async (req, res) => {
   )
     return res.status(400).json(errorResponse("INVALID_REQUEST"));
 
-  const pair = await resolveActingUserPair(req, res, "targetUsername");
+  const pair = await findSelfAndOtherUser(req, res, "targetUsername");
   if (!pair) return;
   const { user, other: target } = pair;
 
@@ -67,7 +67,7 @@ const followUser = async (req, res) => {
 };
 
 const unfollowUser = async (req, res) => {
-  const pair = await resolveActingUserPair(req, res, "targetUsername");
+  const pair = await findSelfAndOtherUser(req, res, "targetUsername");
   if (!pair) return;
   const { user, other: target } = pair;
 
@@ -93,7 +93,7 @@ const unfollowUser = async (req, res) => {
 };
 
 const removeFollower = async (req, res) => {
-  const pair = await resolveActingUserPair(req, res, "followerUsername");
+  const pair = await findSelfAndOtherUser(req, res, "followerUsername");
   if (!pair) return;
   const { user, other: follower } = pair;
 

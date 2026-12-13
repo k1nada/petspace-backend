@@ -1,14 +1,10 @@
 const Notification = require("../../models/Notification");
 const { errorResponse } = require("../../utils/errors");
 const { requireSelfByUsername } = require("../../utils/findUsers");
+const { toAppNotification } = require("../../utils/notify");
+const { assertOwner } = require("../../utils/validation");
 
-const toAppNotification = (n) => ({
-  id: n.id,
-  type: n.type,
-  user: n.user ? { name: n.user.name, avatar: n.user.avatar } : undefined,
-  createdAt: n.createdAt,
-  read: n.read,
-});
+const MAX_NOTIFICATIONS = 50;
 
 const getNotifications = async (req, res) => {
   const user = await requireSelfByUsername(req, res);
@@ -16,8 +12,8 @@ const getNotifications = async (req, res) => {
 
   const notifications = await Notification.find({ recipient: user._id })
     .sort({ createdAt: -1 })
-    .limit(50)
-    .populate("user", "name avatar");
+    .limit(MAX_NOTIFICATIONS)
+    .populate("user", "name username avatar");
 
   res.json(notifications.map(toAppNotification));
 };
@@ -25,8 +21,7 @@ const getNotifications = async (req, res) => {
 const markNotificationRead = async (req, res) => {
   const notification = await Notification.findById(req.params.id);
   if (!notification) return res.status(404).json(errorResponse("NOT_FOUND"));
-  if (notification.recipient.toString() !== req.user.id)
-    return res.status(403).json(errorResponse("ACCESS_DENIED"));
+  if (!assertOwner(notification.recipient, req.user.id, res)) return;
 
   notification.read = true;
   await notification.save();
