@@ -1,13 +1,9 @@
+const { validationResult } = require("express-validator");
 const FamilyMember = require("../../models/FamilyMember");
 const { errorResponse } = require("../../utils/errors");
 const { assertOwner } = require("../../utils/validation");
 const { requireUserByUsername } = require("../../utils/findUsers");
-const { isOwnCloudinaryUrl } = require("../../utils/cloudinary");
 
-const MAX_NAME_LENGTH = 50;
-const MAX_BREED_LENGTH = 50;
-const MAX_USERNAME_LENGTH = 30;
-const MAX_AVATAR_URL_LENGTH = 500;
 const MAX_PARENTS = 2;
 const MAX_PUPPIES = 50;
 
@@ -23,36 +19,10 @@ const getFamily = async (req, res) => {
 };
 
 const addFamilyMember = async (req, res) => {
+  if (!validationResult(req).isEmpty())
+    return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
   const { relation, name, avatar, breed, username } = req.body;
-
-  if (!relation || !name)
-    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
-
-  if (!["parent", "child"].includes(relation))
-    return res.status(400).json(errorResponse("INVALID_RELATION"));
-
-  if (typeof name !== "string" || name.length > MAX_NAME_LENGTH)
-    return res.status(400).json(errorResponse("INVALID_REQUEST"));
-
-  if (
-    avatar !== undefined &&
-    avatar !== null &&
-    (!isOwnCloudinaryUrl(avatar) || avatar.length > MAX_AVATAR_URL_LENGTH)
-  )
-    return res.status(400).json(errorResponse("INVALID_REQUEST"));
-
-  if (
-    breed !== undefined &&
-    breed !== null &&
-    (typeof breed !== "string" || breed.length > MAX_BREED_LENGTH)
-  )
-    return res.status(400).json(errorResponse("INVALID_REQUEST"));
-
-  if (
-    username !== undefined &&
-    (typeof username !== "string" || username.length > MAX_USERNAME_LENGTH)
-  )
-    return res.status(400).json(errorResponse("INVALID_REQUEST"));
 
   if (relation === "parent") {
     const parentCount = await FamilyMember.countDocuments({

@@ -1,9 +1,6 @@
 const Router = require("express");
 const router = new Router();
-const {
-  authMiddleware,
-  optionalAuthMiddleware,
-} = require("../../middleware/authMiddleware");
+const { authMiddleware } = require("../../middleware/authMiddleware");
 const {
   getFollowers,
   getFollowing,
@@ -12,8 +9,8 @@ const {
   removeFollower,
 } = require("./followsController");
 
-router.get("/followers/:username", optionalAuthMiddleware, getFollowers);
-router.get("/following/:username", optionalAuthMiddleware, getFollowing);
+router.get("/followers/:username", getFollowers);
+router.get("/following/:username", getFollowing);
 router.post("/following/:username/:targetUsername", authMiddleware, followUser);
 router.delete(
   "/following/:username/:targetUsername",

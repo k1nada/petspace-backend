@@ -10,10 +10,9 @@ const { awardFirstPostAchievement } = require("../../utils/achievements");
 const { withLiked } = require("../../utils/likes");
 const { getRepostInfo, findPhotoReposts } = require("../../utils/reposts");
 const { requireSelfByUsername } = require("../../utils/findUsers");
-const { validateContentLength } = require("../../utils/validation");
-const { isOwnCloudinaryUrl } = require("../../utils/cloudinary");
+const { assertOwner } = require("../../utils/validation");
 
-const MAX_POST_CONTENT_LENGTH = 3000;
+const FEED_LIMIT = 50;
 
 const REPOST_PHOTO_POPULATE = {
   path: "photo",
@@ -42,15 +41,12 @@ const serializePosts = async (posts, userId) => {
 };
 
 const createPost = async (req, res) => {
-  const { content, postwallId, image } = req.body;
-  if ((!content && !image) || !postwallId)
-    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
   if (!validationResult(req).isEmpty())
     return res.status(400).json(errorResponse("INVALID_REQUEST"));
-  if (content && !validateContentLength(content, MAX_POST_CONTENT_LENGTH, res))
-    return;
-  if (image && !isOwnCloudinaryUrl(image))
-    return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
+  const { content, postwallId, image } = req.body;
+  if (!content && !image)
+    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
 
   const postwall = await Postwall.findById(postwallId);
   if (!postwall) return res.status(404).json(errorResponse("NOT_FOUND"));
@@ -106,8 +102,10 @@ const serializePhotoReposts = async (reposts, userId) => {
       repost.photo &&
       repost.photo.user._id.toString() !== repost.user._id.toString(),
   );
-  const photoReposts = await findPhotoReposts(
-    validReposts.map((repost) => repost.photo._id),
+  const photoIds = validReposts.map((repost) => repost.photo._id);
+  const photoReposts = await findPhotoReposts(photoIds);
+  const photoComments = await Comment.find({ photo: { $in: photoIds } }).select(
+    "photo",
   );
 
   return validReposts.map((repost) => {
@@ -115,6 +113,9 @@ const serializePhotoReposts = async (reposts, userId) => {
       ...withLiked(repost.photo.toObject(), userId),
       ...getRepostInfo(repost.photo._id, photoReposts, userId),
     };
+    const commentsCount = photoComments.filter(
+      (comment) => comment.photo.toString() === photo.id,
+    ).length;
 
     return {
       id: photo.id,
@@ -130,6 +131,7 @@ const serializePhotoReposts = async (reposts, userId) => {
         likesCount: photo.likesCount,
         reposted: photo.reposted,
         repostsCount: photo.repostsCount,
+        commentsCount,
       },
       repostedBy: {
         name: repost.user.name,
@@ -205,7 +207,7 @@ const getFeed = async (req, res) => {
       populate: { path: "user", select: "name avatar username" },
     })
     .sort({ createdAt: -1 })
-    .limit(50);
+    .limit(FEED_LIMIT);
 
   const reposts = await Repost.find({ user: { $in: feedUserIds } })
     .populate({
@@ -221,7 +223,7 @@ const getFeed = async (req, res) => {
     .populate(REPOST_PHOTO_POPULATE)
     .populate("user", "name username avatar")
     .sort({ createdAt: -1 })
-    .limit(50);
+    .limit(FEED_LIMIT);
 
   const friendsPosts = await serializePosts(posts, req.user.id);
   const repostedPosts = await serializeReposts(reposts, req.user.id);
@@ -233,15 +235,14 @@ const getFeed = async (req, res) => {
 };
 
 const updatePost = async (req, res) => {
+  if (!validationResult(req).isEmpty())
+    return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
   const { content } = req.body;
-  if (!content)
-    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
-  if (!validateContentLength(content, MAX_POST_CONTENT_LENGTH, res)) return;
 
   const post = await Post.findById(req.params.postId);
   if (!post) return res.status(404).json(errorResponse("POST_NOT_FOUND"));
-  if (post.user.toString() !== req.user.id)
-    return res.status(403).json(errorResponse("ACCESS_DENIED"));
+  if (!assertOwner(post.user, req.user.id, res)) return;
 
   post.content = content;
   await post.save();
@@ -251,8 +252,7 @@ const updatePost = async (req, res) => {
 const deletePost = async (req, res) => {
   const post = await Post.findById(req.params.postId);
   if (!post) return res.status(404).json(errorResponse("POST_NOT_FOUND"));
-  if (post.user.toString() !== req.user.id)
-    return res.status(403).json(errorResponse("ACCESS_DENIED"));
+  if (!assertOwner(post.user, req.user.id, res)) return;
 
   const session = await mongoose.startSession();
   try {

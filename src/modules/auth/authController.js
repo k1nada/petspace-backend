@@ -10,10 +10,14 @@ const { errorResponse } = require("../../utils/errors");
 const { withLiked } = require("../../utils/likes");
 const { getRepostInfo, findPhotoReposts } = require("../../utils/reposts");
 const { isUserOnline } = require("../../utils/presence");
-const { escapeRegex } = require("../../utils/validation");
+const { INTEREST_FIELDS, escapeRegex } = require("../../utils/validation");
+const { requireSelfByUsername } = require("../../utils/findUsers");
+
+const TOKEN_LIFETIME = "24h";
+const BCRYPT_SALT_ROUNDS = 10;
 
 const generateAccessToken = (id) =>
-  jwt.sign({ id }, secret, { expiresIn: "24h" });
+  jwt.sign({ id }, secret, { expiresIn: TOKEN_LIFETIME });
 
 const MAX_SEARCH_RESULTS = 8;
 const MIN_SEARCH_LENGTH = 2;
@@ -24,15 +28,11 @@ const signup = async (req, res) => {
 
   const { name, username, password } = req.body;
   const email = req.body.email.trim().toLowerCase();
-  if (await User.findOne({ email }))
-    return res.status(409).json(errorResponse("EMAIL_ALREADY_EXISTS"));
-  if (await User.findOne({ username }))
-    return res.status(409).json(errorResponse("USERNAME_ALREADY_EXISTS"));
 
   const user = new User({
     name,
     username,
-    password: await bcrypt.hash(password, 10),
+    password: await bcrypt.hash(password, BCRYPT_SALT_ROUNDS),
     email,
   });
 
@@ -43,6 +43,7 @@ const signup = async (req, res) => {
       await Postwall.create([{ user: user._id }], { session });
     });
   } catch (err) {
+    // Duplicate email or username is caught by the unique index
     if (err.code === 11000) {
       if (err.keyPattern?.email)
         return res.status(409).json(errorResponse("EMAIL_ALREADY_EXISTS"));
@@ -161,35 +162,44 @@ const getUsersPresence = async (req, res) => {
   );
 };
 
-const registrationsSteps = async (req, res) => {
+const updateRegistrationSteps = async (req, res) => {
+  if (!validationResult(req).isEmpty())
+    return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
   const { bio, sex, birthDate, country, city, breed, registrationCompleted } =
     req.body;
   const user = await User.findByIdAndUpdate(
     req.user.id,
     { bio, sex, birthDate, country, city, breed, registrationCompleted },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   ).select({ password: 0, email: 0 });
   res.json(user);
 };
 
 const updateUser = async (req, res) => {
+  if (!validationResult(req).isEmpty())
+    return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
+  const self = await requireSelfByUsername(req, res);
+  if (!self) return;
+
   const { name, bio, sex, birthDate, country, city, breed, interests } =
     req.body;
-
-  if (name !== undefined && (typeof name !== "string" || !name.trim()))
-    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
 
   const update = { name, bio, sex, birthDate, country, city, breed };
   if (interests === null) {
     update.interests = null;
   } else if (interests !== undefined) {
-    for (const key of Object.keys(interests)) {
-      update[`interests.${key}`] = interests[key];
+    // Update only the sent interests, keep the others
+    for (const field of INTEREST_FIELDS) {
+      if (interests[field] !== undefined) {
+        update[`interests.${field}`] = interests[field];
+      }
     }
   }
 
-  const user = await User.findByIdAndUpdate(req.user.id, update, {
-    new: true,
+  const user = await User.findByIdAndUpdate(self._id, update, {
+    returnDocument: "after",
     runValidators: true,
   }).select({ password: 0, email: 0 });
   res.json(user);
@@ -222,7 +232,7 @@ module.exports = {
   getUser,
   getMe,
   getUsersPresence,
-  registrationsSteps,
+  updateRegistrationSteps,
   updateUser,
   searchUsers,
 };

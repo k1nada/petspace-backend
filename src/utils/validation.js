@@ -1,12 +1,13 @@
 const { errorResponse } = require("./errors");
 
-const validateContentLength = (content, maxLength, res) => {
-  if (typeof content !== "string" || content.length > maxLength) {
-    res.status(400).json(errorResponse("INVALID_REQUEST"));
-    return false;
-  }
-  return true;
-};
+const INTEREST_FIELDS = [
+  "favoriteToys",
+  "favoriteTreats",
+  "favoriteActivities",
+  "crimes",
+  "guiltyHabits",
+  "humans",
+];
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -18,4 +19,8 @@ const assertOwner = (ownerId, userId, res) => {
   return true;
 };
 
-module.exports = { validateContentLength, assertOwner, escapeRegex };
+module.exports = {
+  INTEREST_FIELDS,
+  assertOwner,
+  escapeRegex,
+};

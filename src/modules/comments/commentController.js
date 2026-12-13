@@ -5,20 +5,15 @@ const Photo = require("../../models/Photo");
 const { errorResponse } = require("../../utils/errors");
 const { notify } = require("../../utils/notify");
 const { withLiked } = require("../../utils/likes");
-const {
-  validateContentLength,
-  assertOwner,
-} = require("../../utils/validation");
-
-const MAX_COMMENT_CONTENT_LENGTH = 1000;
+const { assertOwner } = require("../../utils/validation");
 
 const createComment = async (req, res) => {
-  const { content, postId, photoId, replyCommentId } = req.body;
-  if (!content || (!postId && !photoId))
-    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
   if (!validationResult(req).isEmpty())
     return res.status(400).json(errorResponse("INVALID_REQUEST"));
-  if (!validateContentLength(content, MAX_COMMENT_CONTENT_LENGTH, res)) return;
+
+  const { content, postId, photoId, replyCommentId } = req.body;
+  if (!postId && !photoId)
+    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
 
   let replyTo = null;
   if (replyCommentId) {
@@ -57,11 +52,9 @@ const createComment = async (req, res) => {
 };
 
 const getComments = async (req, res) => {
-  const { postId, photoId } = req.params;
-  const filter = postId ? { post: postId } : { photo: photoId };
   const userId = req.user?.id;
 
-  const comments = await Comment.find(filter)
+  const comments = await Comment.find({ photo: req.params.photoId })
     .sort({ createdAt: 1 })
     .populate("user", "name avatar username");
 
@@ -69,10 +62,10 @@ const getComments = async (req, res) => {
 };
 
 const updateComment = async (req, res) => {
+  if (!validationResult(req).isEmpty())
+    return res.status(400).json(errorResponse("INVALID_REQUEST"));
+
   const { content } = req.body;
-  if (!content)
-    return res.status(400).json(errorResponse("MISSING_REQUIRED_FIELDS"));
-  if (!validateContentLength(content, MAX_COMMENT_CONTENT_LENGTH, res)) return;
 
   const comment = await Comment.findById(req.params.commentId);
   if (!comment) return res.status(404).json(errorResponse("COMMENT_NOT_FOUND"));
